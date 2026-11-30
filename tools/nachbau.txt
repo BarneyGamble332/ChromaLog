@@ -1,0 +1,6 @@
+# Ältere Stände, die als bleibendes Release „Version x.y“ nachgebaut werden (Ablauf .github/workflows/nachbau.yml).
+# Eine Zeile je Commit oder Tag; dahinter darf ein Kommentar stehen. Gibt es das Release schon, passiert nichts.
+93d90c9  Version 0.11
+506fd52  Version 0.12
+0dc277b  Version 0.13
+d301c08  Version 0.13.1

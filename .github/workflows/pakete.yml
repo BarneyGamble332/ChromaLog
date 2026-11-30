@@ -2,28 +2,21 @@ name: Pakete
 # Baut die Android-App (APK) und die Linux-Version (AppImage, deb) und legt sie unter „Releases“ ab:
 #  - als „Aktueller Stand“ (wird bei jedem Push ersetzt) und
 #  - einmal je Versionsnummer als bleibendes Release „Version x.y“ (Tag v<version>), damit ältere Versionen installierbar bleiben (A-87).
-# Von Hand (workflow_dispatch) mit „ref“ lässt sich ein älterer Stand nachbauen; dann entsteht nur dessen Versions-Release.
+# Ältere Stände baut der Ablauf „Nachbau“ (nachbau.yml) nach, gesteuert über tools/nachbau.txt.
 on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      ref:
-        description: 'Commit oder Tag eines älteren Stands (leer = aktueller Stand)'
-        required: false
-        default: ''
 permissions:
   contents: write
 concurrency:
-  group: pakete-${{ inputs.ref || 'main' }}
+  group: pakete
   cancel-in-progress: true
 jobs:
   android:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.ref || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -57,8 +50,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.ref || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -85,14 +76,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.ref || github.sha }}
       - uses: actions/download-artifact@v4
         with:
           path: out
           merge-multiple: true
       - name: „Aktueller Stand“ unter Releases ablegen
-        if: ${{ !inputs.ref }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

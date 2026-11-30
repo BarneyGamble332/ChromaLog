@@ -1,0 +1,73 @@
+name: Nachbau
+# Baut ältere Stände von ChromaLog nach und legt sie als bleibendes Release „Version x.y“ ab (A-87),
+# wenn es für deren Versionsnummer noch keines gibt. Welche Stände: tools/nachbau.txt (eine Zeile je Commit oder Tag).
+# Läuft, sobald sich tools/nachbau.txt auf main ändert.
+on:
+  push:
+    branches: [main]
+    paths: ['tools/nachbau.txt']
+permissions:
+  contents: write
+jobs:
+  liste:
+    runs-on: ubuntu-latest
+    outputs:
+      refs: ${{ steps.l.outputs.refs }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: l
+        run: echo "refs=$(grep -v '^#' tools/nachbau.txt | awk 'NF{print $1}' | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+  bau:
+    needs: liste
+    if: ${{ needs.liste.outputs.refs != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ${{ fromJson(needs.liste.outputs.refs) }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - id: v
+        name: Versionsnummer, gibt es das Release schon?
+        run: |
+          V=$(node -p "require('./mobile/package.json').version"); echo "v=$V" >> "$GITHUB_OUTPUT"
+          if gh release view "v$V" >/dev/null 2>&1; then echo "skip=1" >> "$GITHUB_OUTPUT"; echo "v$V gibt es schon"; fi
+      - uses: actions/setup-node@v4
+        if: steps.v.outputs.skip != '1'
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        if: steps.v.outputs.skip != '1'
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Android-App
+        if: steps.v.outputs.skip != '1'
+        working-directory: mobile
+        run: |
+          npm ci
+          ../tools/copy_web.sh www
+          npx cap add android
+          python3 ../tools/android_patch.py android
+          npx capacitor-assets generate --android
+          npx cap sync android
+          (cd android && ./gradlew assembleDebug --no-daemon)
+          mkdir -p ../out && cp android/app/build/outputs/apk/debug/app-debug.apk "../out/ChromaLog-${{ steps.v.outputs.v }}.apk"
+      - name: Linux (AppImage, deb)
+        if: steps.v.outputs.skip != '1'
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run dist
+          cp dist/*.AppImage dist/*.deb ../out/
+      - name: Release anlegen
+        if: steps.v.outputs.skip != '1'
+        run: |
+          V=${{ steps.v.outputs.v }}; SHA=$(git rev-parse HEAD)
+          gh release create "v$V" out/* --target "$SHA" --title "Version $V" --latest=false \
+            --notes "ChromaLog Version $V, nachträglich gebaut aus $SHA. Dieses Release bleibt unverändert, damit sich jederzeit auf diese Version zurückwechseln lässt. Vor dem Wechsel auf eine ältere Version eine Vollsicherung speichern (ab 0.14 unter System); Anleitung: docs/INSTALLATION.md, Abschnitt „Auf eine frühere Version zurück“."
