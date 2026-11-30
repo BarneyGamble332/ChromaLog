@@ -1,6 +1,6 @@
 # ChromaLog – Übergabe für die Weiterentwicklung
 
-Dieses Dokument ist für alle gedacht, die am Programm weiterarbeiten, Mensch oder KI-Modell. Es beschreibt, was das Projekt ist, wie der Code aufgebaut ist, welche Regeln gelten und was offen ist. Stand: Version 0.13, 23.11.2026.
+Dieses Dokument ist für alle gedacht, die am Programm weiterarbeiten, Mensch oder KI-Modell. Es beschreibt, was das Projekt ist, wie der Code aufgebaut ist, welche Regeln gelten und was offen ist. Stand: Version 0.14, 30.11.2026.
 
 ## 1 Worum es geht
 - **Projekt Gewässermessung:** ein mobiles Analysegerät (Mini-HPLC im Koffer), das Stoffe in Gewässern vor Ort trennt, erkennt und deren Konzentration bestimmt.
@@ -21,7 +21,7 @@ Dieses Dokument ist für alle gedacht, die am Programm weiterarbeiten, Mensch od
 | Arduino-Sketch, Pins, Sicherheit | `firmware/README.md` |
 
 ## 3 Stand
-**Fertig und automatisch getestet (mit Simulator bzw. nachgebildeten Anschlüssen):** alle Punkte aus dem README, 66 Anforderungen in `docs/ANFORDERUNGEN.md`.
+**Fertig und automatisch getestet (mit Simulator bzw. nachgebildeten Anschlüssen):** alle Punkte aus dem README, 69 Anforderungen in `docs/ANFORDERUNGEN.md`.
 
 **Am echten Gerät bestätigt:**
 - Android-App läuft am Handy; Fließbild lässt sich dort gut bedienen (Ziehen, Verbinden).
@@ -52,6 +52,7 @@ Die App ist bewusst einfach gehalten: reines HTML, CSS und JavaScript ohne Frame
 | `js/plot.js` | Zeichenfläche (Canvas): Zoomfenster, Verschieben, Fingerzoom |
 | `js/control.js` | Rechenkern der Steuerung: Bauteil-Bibliothek, Befehle, Rollen, Leitungsführung |
 | `js/steuerung.js` | Reiter „Steuerung“: Fließbild, Bedienfenster, Aufbauten, Abläufe |
+| `js/backup.js` | Sicherungspunkte (Einstellungen zurücksetzen) und Vollsicherung als Datei |
 | `js/app.js` | Ablauf eines Laufs, alle übrigen Reiter, Sequenz, Bericht, Start (`init()`) |
 | `css/app.css` | Gestaltung hell/dunkel, Druck; Schriften liegen lokal in `fonts/` |
 
@@ -93,7 +94,7 @@ Wer das Protokoll ändert, muss vier Stellen zusammen ändern: Sketch, `parseLin
 ```
 npm install            # einmalig, holt Playwright
 npm test               # Rechenkerne, 35 Tests
-npm run test:ui        # Oberfläche im Browser, 15 Tests
+npm run test:ui        # Oberfläche im Browser, 16 Tests
 npm run test:fw        # Logik des Sketches am PC, 58 Prüfungen
 tools/build_firmware.sh   # Sketch übersetzen (avr-gcc)
 ```
@@ -109,7 +110,9 @@ Die Browser-Tests brauchen Chrome oder Chromium; mit installiertem Chrome: `PW_C
 7. **README und dieses Dokument mitziehen**, wenn sich Stand oder Aufbau ändern.
 
 ### Neue Version herausgeben
-Versionsnummer an vier Stellen gleich setzen: `APP_VERSION` in `js/app.js`, `package.json`, `desktop/package.json`, `mobile/package.json`. Dann README („Stand Version …“) und Änderungsverlauf ergänzen, nach `main` schieben. Die Pakete entstehen von selbst.
+Versionsnummer an vier Stellen gleich setzen: `APP_VERSION` in `js/app.js`, `package.json`, `desktop/package.json`, `mobile/package.json`. Dann README („Stand Version …“) und Änderungsverlauf ergänzen, nach `main` schieben. Die Pakete entstehen von selbst: „Aktueller Stand“ wird ersetzt, und beim ersten Bau einer neuen Versionsnummer entsteht das bleibende Release `v<version>`. Ohne neue Versionsnummer ändert sich nur „Aktueller Stand“. Einen älteren Stand nachbauen: Actions → Pakete → „Run workflow“ mit dem Commit oder Tag unter „ref“.
+
+**Neue Einstellungen speichern:** Alles, was zu den Einstellungen gehört, im Speicher `methods` oder `kv` ablegen; dann erfasst es der Sicherungspunkt von selbst. Einträge `kv` mit `snap-…` (Sicherungspunkte) und `app-version` sind ausgenommen. Umstellungen gespeicherter Daten in `init()` stehen nach `snapOnStart()`, damit vor ihnen gesichert wird.
 
 ### Stolpersteine
 - Mit `const` oder `let` angelegte globale Namen hängen **nicht** an `window`. In Tests also `typeof S !== 'undefined'` statt `window.S`.

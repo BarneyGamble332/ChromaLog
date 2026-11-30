@@ -367,3 +367,45 @@ test('A-79 / A-83 Arduino über USB (nachgebildeter Anschluss): verbinden, Detek
   assert.ok(!(await p.evaluate('fakePort.written')).includes('GAIN 1\n'), 'nicht auf Verstärkung 1 zurückgesetzt');
   assert.deepEqual(errors, []); await ctx.close();
 });
+
+test('A-85 / A-86 Sicherungspunkte: anlegen, wiederherstellen, automatisch vor Update; Vollsicherung speichern und einlesen', async () => {
+  const o = await open('#system'), p = o.page;
+  const ready = () => p.waitForFunction("typeof S !== 'undefined' && S.dev && S.last && S.runs.length > 0 && document.querySelector('#snapTable')");
+  assert.ok((await p.textContent('#snapTable')).includes('Noch kein Sicherungspunkt'), 'frisches Profil ohne Sicherungspunkt');
+  await p.fill('#snapName', 'Vor dem Versuch'); await p.click('#snapCreate');
+  await p.waitForFunction("document.querySelector('#snapTable').textContent.includes('Vor dem Versuch')");
+  /* Änderungen: Methode umbenennen, Auswertung eines Laufs ändern, neue Methode anlegen */
+  const before = await p.evaluate(async () => {
+    const m = S.methods[0], old = m.name; m.name = 'Geändert'; await Store.put('methods', m);
+    const r = S.runs[0], sn = r.analysis ? r.analysis.params.sn : null; r.analysis = Object.assign({}, r.analysis || {}, { params: Object.assign({}, (r.analysis || {}).params, { sn: 99 }) }); await Store.put('runs', r);
+    await Store.put('methods', { id: 'm-neu', name: 'Neu', gradient: [{ t: 0, b: 0 }, { t: 1, b: 0 }], events: [], compounds: [], runtime: 1, rate: 1, flow: 0 });
+    return { old, id: m.id, run: r.id, sn, runs: S.runs.length };
+  });
+  await p.reload(); await ready(); await p.evaluate("location.hash = '#system'");
+  await p.waitForFunction("document.querySelector('#snapTable button[data-snap-restore]')");
+  await p.click('#snapTable li:has-text("Vor dem Versuch") button[data-snap-restore]'); await p.waitForSelector('#dlg[open]'); const nav = p.waitForEvent('load', { timeout: 15000 }); await p.click('#dlgYes'); await nav; await ready();
+  const after = await p.evaluate(async (b) => {
+    const ms = await Store.all('methods'), r = (await Store.all('runs')).find(q => q.id === b.run), snaps = await snapList();
+    return { name: ms.find(m => m.id === b.id).name, neu: ms.some(m => m.id === 'm-neu'), sn: r.analysis ? r.analysis.params.sn : null, runs: (await Store.all('runs')).length,
+      autos: snaps.filter(s => s.auto).map(s => s.name), audit: S.auditLog.map(e => e.action) };
+  }, before);
+  assert.equal(after.name, before.old, 'Methodenname zurückgesetzt'); assert.equal(after.neu, false, 'später angelegte Methode entfernt');
+  assert.equal(after.sn, before.sn, 'Auswertung des Laufs zurückgesetzt'); assert.equal(after.runs, before.runs, 'kein Lauf gelöscht');
+  assert.ok(after.autos.some(n => n.startsWith('Vor Wiederherstellen')), 'vorher automatisch gesichert');
+  assert.ok(after.audit.includes('snapshot restored') && after.audit.includes('snapshot created'), 'im Protokoll');
+  /* A-85: neue Programmversion → automatischer Sicherungspunkt beim Start */
+  await p.evaluate("Store.put('kv', { id: 'app-version', v: '0.0' })"); await p.reload(); await ready();
+  assert.ok(await p.evaluate("snapList().then(l => l.some(s => s.auto && s.name === 'Vor Update 0.0 → ' + APP_VERSION))"), 'Sicherungspunkt vor Update');
+  /* A-86: Vollsicherung speichern und in ein leeres Profil einlesen */
+  await p.evaluate("location.hash = '#system'");
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#bakExport')]);
+  const file = path.join(os.tmpdir(), 'chromalog-vollsicherung-test.json'); await dl.saveAs(file);
+  const n = await p.evaluate("Store.all('runs').then(r => r.length)");
+  await done(o);
+  const o2 = await open('#system'), q = o2.page;
+  await q.evaluate("S.runs.forEach(r => Store.del('runs', r.id))");
+  await q.setInputFiles('#bakFile', file); await q.waitForSelector('#dlg[open]'); const nav2 = q.waitForEvent('load', { timeout: 15000 }); await q.click('#dlgYes'); await nav2; await q.waitForFunction("typeof S !== 'undefined' && S.runs && document.querySelector('#snapTable')");
+  const got = await q.evaluate("Promise.all([Store.all('runs'), snapList()]).then(([r, s]) => ({ runs: r.length, snaps: s.length, auto: s.some(x => x.name === 'Vor Einlesen einer Vollsicherung') }))");
+  assert.ok(got.runs >= n, 'Läufe aus der Sicherung ergänzt'); assert.ok(got.snaps >= 3 && got.auto, 'Sicherungspunkte übernommen, vorher gesichert');
+  fs.unlinkSync(file); await done(o2);
+});

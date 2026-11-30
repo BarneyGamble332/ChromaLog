@@ -22,7 +22,7 @@ function ctlDefaults() {
   const stage1 = { id: uid(), name: 'Stufe 1 – UV-Detektor', parts: Object.values(s1), links: [{ from: s1.led.id, to: s1.cuv.id }, { from: s1.cuv.id, to: s1.uv.id }], procs: [] };
   return DEMO ? [sim, stage1] : [stage1, sim];       /* im echten Betrieb steht der Aufbau fürs Gerät vorn */
 }
-function ctlSave() { Store.put('kv', { id: 'control', ver: 3, cur: CTL.cur, layouts: CTL.layouts }); }
+function ctlSave() { return Store.put('kv', { id: 'control', ver: 3, cur: CTL.cur, layouts: CTL.layouts }); }
 function ctlConfigure(clear) {
   if (!S.dev || !CTL.layouts.length) return; if (clear) cmd('CLEAR'); configCommands(ctlL().parts).forEach(c => cmd(c));
   /* Einstellungen, die der Arduino beim Neustart vergisst (z. B. die Verstärkung), erneut senden */

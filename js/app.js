@@ -4,7 +4,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clone = o => JSON.parse(JSON.stringify(o));
 const CH = ['uv', 'cond', 'press', 'temp', 'flow', 'b'];
-const APP_VERSION = '0.13.1';
+const APP_VERSION = '0.14';
 /* Vorführbetrieb: die Adresse mit ?demo=1 startet mit Simulator und Beispiel-Lauf. Ohne das startet die App für das echte Gerät. */
 const DEMO = typeof location !== 'undefined' && /[?&]demo(=|&|$)/.test(location.search);
 
@@ -579,7 +579,7 @@ function route() {
   if (S.tab === 'sequenz') renderSeq();
   if (S.tab === 'steuerung') renderCtl();
   if (S.tab === 'bericht') renderReport();
-  if (S.tab === 'system') { renderConsole(); renderAudit(); }
+  if (S.tab === 'system') { renderConsole(); renderAudit(); renderSnaps(); }
   S.dirty = true;
 }
 function setLang(l) {
@@ -674,11 +674,13 @@ function bind() {
   $('#btnConnect').onclick = () => connectDevice($('#selTr').value);
   $('#btnDisconnect').onclick = disconnectDevice;
   $('#selSpeed').onchange = e => { if (S.dev && S.dev.kind === 'sim') S.dev.speed = +e.target.value; };
+  bindSnaps();
   $('#cmdForm').onsubmit = e => { e.preventDefault(); const v = $('#cmdIn').value.trim(); if (v) { cmd(v); $('#cmdIn').value = ''; renderConsole(); } };
 }
 async function init() {
   try { LANG = localStorage.getItem('chromalog.lang') || ((navigator.language || 'de').startsWith('de') ? 'de' : 'en'); } catch (e) {}
   await Store.open();
+  await snapOnStart();                                       /* A-85: Sicherungspunkt vor dem ersten Start einer neuen Version */
   S.methods = await Store.all('methods');
   if (!S.methods.length) { S.methods = clone(DEFAULT_METHODS); for (const m of S.methods) await Store.put('methods', m); }
   if (!(await Store.get('kv', 'migr-detektortest'))) {       /* einmalig: Methode für den Test des Detektors ohne Pumpe */

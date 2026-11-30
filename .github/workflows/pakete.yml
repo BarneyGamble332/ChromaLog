@@ -1,19 +1,29 @@
 name: Pakete
-# Baut die Android-App (APK) und die Linux-Version (AppImage, deb) und legt sie unter „Releases“ als „Aktueller Stand“ ab.
+# Baut die Android-App (APK) und die Linux-Version (AppImage, deb) und legt sie unter „Releases“ ab:
+#  - als „Aktueller Stand“ (wird bei jedem Push ersetzt) und
+#  - einmal je Versionsnummer als bleibendes Release „Version x.y“ (Tag v<version>), damit ältere Versionen installierbar bleiben (A-87).
+# Von Hand (workflow_dispatch) mit „ref“ lässt sich ein älterer Stand nachbauen; dann entsteht nur dessen Versions-Release.
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Commit oder Tag eines älteren Stands (leer = aktueller Stand)'
+        required: false
+        default: ''
 permissions:
   contents: write
 concurrency:
-  group: pakete
+  group: pakete-${{ inputs.ref || 'main' }}
   cancel-in-progress: true
 jobs:
   android:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -47,6 +57,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -73,15 +85,27 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
       - uses: actions/download-artifact@v4
         with:
           path: out
           merge-multiple: true
       - name: „Aktueller Stand“ unter Releases ablegen
+        if: ${{ !inputs.ref }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           V=$(node -p "require('./mobile/package.json').version")
           gh release delete aktuell --cleanup-tag --yes || true
           gh release create aktuell out/* --prerelease --target "$GITHUB_SHA" --title "Aktueller Stand (Version $V)" \
-            --notes "Automatisch gebaut aus $GITHUB_SHA. Android: die APK aufs Handy laden und installieren. Linux: die AppImage ausführbar machen und starten, oder das deb-Paket installieren. Anleitung: docs/INSTALLATION.md"
+            --notes "Automatisch gebaut aus $GITHUB_SHA. Android: die APK aufs Handy laden und installieren. Linux: die AppImage ausführbar machen und starten, oder das deb-Paket installieren. Anleitung: docs/INSTALLATION.md. Ältere Versionen: jeweils unter „Version x.y“."
+      - name: Bleibendes Release für diese Versionsnummer (nur beim ersten Bau)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(node -p "require('./mobile/package.json').version")
+          SHA=$(git rev-parse HEAD)
+          if gh release view "v$V" >/dev/null 2>&1; then echo "Release v$V gibt es schon, bleibt unverändert."; exit 0; fi
+          gh release create "v$V" out/* --target "$SHA" --title "Version $V" --latest=false \
+            --notes "ChromaLog Version $V, gebaut aus $SHA. Dieses Release bleibt unverändert, damit sich jederzeit auf diese Version zurückwechseln lässt. Vor dem Wechsel auf eine ältere Version in der App unter System eine Vollsicherung speichern; Anleitung: docs/INSTALLATION.md, Abschnitt „Auf eine frühere Version zurück“."
