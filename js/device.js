@@ -124,7 +124,8 @@ class SimDevice {
       this.bands = this.bands.filter(bd => bd.x < 1 + 8 * sx);
     }
     this.wander = this.wander * (1 - dt / 400) + gauss() * 0.00002 * Math.sqrt(dt);
-    const raw = sig + 0.004 * phi + this.wander;
+    const cs = this.sample || {}, cuv = this.cuvette ? (cs.type === 'blank' ? 0 : cs.type === 'standard' ? 0.0031 * (+cs.conc || 0) : 0.0085) : 0;   /* Küvette: Extinktion nach Lambert-Beer */
+    const raw = sig + 0.004 * phi + this.wander + cuv;
     this.uvF += (raw - this.uvF) * (1 - Math.exp(-dt / 0.8));
     const uv = this.led ? this.uvF - this.zero + gauss() * this.noise : null;
     /* frei angemeldete Bauteile: Spritze (Füllstand), Heizung (Ist-Temperatur), Sensor (Rauschen) */

@@ -263,3 +263,6 @@ details.manage { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(-
 .card.connect { border-left: 4px solid var(--accent); } .card.connect .btn { min-height: 44px; }
 .hint.crit { color: var(--crit); } .hint.crit:empty { display: none; }
 .linkbtn { background: none; border: 0; padding: 0; font: inherit; color: var(--muted); text-decoration: underline; cursor: pointer; }
+
+/* Kalibrierung: Spaltenköpfe dürfen umbrechen, damit die Tabellen in die Karte passen */
+#cRuns th, #cTable th { white-space: normal; vertical-align: bottom; }

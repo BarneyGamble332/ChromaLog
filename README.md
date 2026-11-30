@@ -2,13 +2,14 @@
 
 Chromatographie-Software für die Mini-HPLC (Projekt Gewässermessung). Läuft als Web-App im Browser (Linux-PC, Android) und später als Android-App.
 
-## Stand Version 0.14
+## Stand Version 0.15
 - Live-Chromatogramm in Echtzeit: UV 275 nm, dazu Druck, Leitfähigkeit, Temperatur und Gradient
 - Gerätesteuerung: Lauf mit Equilibrieren, Autozero, Injektion, Gradient-Tabelle, Ventil-Ereignissen und Druckabschaltung; Handsteuerung
 - Anschlüsse: Simulator (ohne Hardware), USB seriell, Bluetooth Low Energy (Nordic UART oder HM-10); WLAN ist vorbereitet
 - Methoden mit Gradient, Ventil-Ereignissen und Stoffliste
 - Läufe speichern, als CSV/JSON exportieren, JSON importieren
 - Erste Auswertung: Basislinie, Peakerkennung, Integration, tR, Fläche, Höhe, Halbwertsbreite, Bodenzahl, Tailing, Auflösung, S/N, Zuordnung über die Stoffliste
+- Kalibriergerade in der Küvette: geführte Reihe mit Lampe aus beim Probenwechsel, Gerade aus der mittleren Extinktion mit Nachweis- und Bestimmungsgrenze
 - Kalibrierung und Quantifizierung: Kalibriergeraden je Stoff aus Standard-Läufen (Steigung, Achsenabschnitt, R², Bereich, geschätzte Nachweisgrenze), Konzentration in der Peaktabelle
 - Zoomfenster: Rechteck aufziehen vergrößert den Ausschnitt
 - Vergleich: bis zu 5 weitere Läufe über das Chromatogramm legen

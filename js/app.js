@@ -4,7 +4,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clone = o => JSON.parse(JSON.stringify(o));
 const CH = ['uv', 'cond', 'press', 'temp', 'flow', 'b'];
-const APP_VERSION = '0.14';
+const APP_VERSION = '0.15';
 /* Vorführbetrieb: die Adresse mit ?demo=1 startet mit Simulator und Beispiel-Lauf. Ohne das startet die App für das echte Gerät. */
 const DEMO = typeof location !== 'undefined' && /[?&]demo(=|&|$)/.test(location.search);
 
@@ -27,6 +27,10 @@ function astmRows(bs, row) {
 }
 const DETECTOR_METHOD_60 = { id: 'm-detektor-60', name: 'Detektortest ASTM (60 min, ohne Pumpe)', column: '', solventA: '', solventB: '', flow: 0, runtime: 60, rate: 1, pmax: 10, autozero: false,
   gradient: [{ t: 0, b: 0 }, { t: 60, b: 0 }], events: [], compounds: [] };
+/* A-88: Küvettenmessung für die Kalibriergerade. Je Probe: Lampe an, warten, messen, Lampe aus, Probe wechseln. */
+const CUVETTE_METHOD = { id: 'm-kuevette', name: 'Kalibriergerade Küvette (Lampe aus beim Wechsel)', column: '', solventA: '', solventB: '', flow: 0, runtime: 0.5, rate: 2, pmax: 10, autozero: true,
+  cuvette: true, warmup: 30, gradient: [{ t: 0, b: 0 }, { t: 0.5, b: 0 }], events: [], compounds: [{ name: 'Koffein', rt: 0, tol: 0 }] };
+const CUVETTE_SERIES = [0.5, 1, 2, 5, 10, 20];
 const DETECTOR_METHOD = { id: 'm-detektor', name: 'Detektortest (10 min, ohne Pumpe)', column: '', solventA: '', solventB: '', flow: 0, runtime: 10, rate: 1, pmax: 10, autozero: false,
   gradient: [{ t: 0, b: 0 }, { t: 10, b: 0 }], events: [], compounds: [] };
 
@@ -109,7 +113,8 @@ function onLine(line) {
       mcmd('STOP'); toast(t('t_overp'), true); logAudit('overpressure during equilibration', r.name); S.phase = 'idle'; S.run = null; if (S.seq.running) seqEnd(false); renderControls(); S.dirty = true; return;
     }
     const ready = s.b == null || (Math.abs(s.b - gradAt(me, 0)) < 0.6 && (s.flow == null || Math.abs(s.flow - me.flow) < 0.05));
-    if ((ready && s.t - r.tEq >= 3) || s.t - r.tEq > 240) beginRun(s);
+    const warm = me.cuvette ? Math.max(3, +me.warmup || 0) : 3;
+    if ((ready && s.t - r.tEq >= warm) || s.t - r.tEq > 240 + warm) beginRun(s);
   } else if (S.phase === 'run') {
     const r = S.run, me = r.method, tm = (s.t - r.t0) / 60, d = r.data;
     d.t.push(+tm.toFixed(5)); CH.forEach(k => d[k].push(s[k] == null ? null : +s[k].toFixed(4)));
@@ -132,15 +137,15 @@ function startRun(opts) {
   S.run = {
     id: uid(), name: o.name || 'Probe', type, conc: type === 'standard' ? +o.conc : null, vol: +o.vol || 0, site: o.site || '',
     methodId: m.id, method: m, device: S.dev.kind, simulated: S.dev.kind === 'sim', aborted: false, startedAt: null,
-    data: { t: [], uv: [], cond: [], press: [], temp: [], flow: [], b: [] }, tEq: null, t0: 0, lastB: gradAt(m, 0), evDone: {}
+    noZero: !!o.noZero, data: { t: [], uv: [], cond: [], press: [], temp: [], flow: [], b: [] }, tEq: null, t0: 0, lastB: gradAt(m, 0), evDone: {}
   };
-  if (S.dev.kind === 'sim') S.dev.sample = { type, conc: S.run.conc };
+  if (S.dev.kind === 'sim') { S.dev.sample = { type, conc: S.run.conc }; S.dev.cuvette = !!m.cuvette; }
   cmd('LED 1'); S.led = true; cmd('RATE ' + m.rate); mcmd('FLOW', m.flow.toFixed(3)); mcmd('PCTB', S.run.lastB.toFixed(1)); mcmd('VALVE', 'LOAD');
   S.phase = 'equil'; S.view = { auto: true }; S.dirty = true; renderControls(); if (CTL.run) ctlProcEnd('stopped');
 }
 function beginRun(s) {
   const r = S.run;
-  if (r.method.autozero) cmd(S.stage1 ? 'n' : 'ZERO');
+  if (r.method.autozero && !r.noZero) cmd(S.stage1 ? 'n' : 'ZERO');
   mcmd('VALVE', 'INJECT');
   r.t0 = s.t; r.startedAt = new Date().toISOString(); S.phase = 'run'; S.view = { auto: true }; renderControls();
 }
@@ -148,6 +153,7 @@ async function finishRun(aborted, reason) {
   const r = S.run; if (!r) return;
   const wasRun = S.phase === 'run';
   S.phase = 'idle'; S.run = null; renderControls(); S.dirty = true;
+  if (r.method.cuvette) lampOff();
   mcmd('VALVE', 'LOAD'); if (reason !== 'overpressure') mcmd('PCTB', gradAt(r.method, 0).toFixed(1));
   if (!wasRun || r.data.t.length < 5) { if (S.seq.running) seqEnd(false); return; }
   const rec = { id: r.id, name: r.name, type: r.type, conc: r.conc, vol: r.vol, site: r.site, methodId: r.methodId, method: r.method, device: r.device,
@@ -163,10 +169,18 @@ async function finishRun(aborted, reason) {
   $('#inName').value = $('#inName').value.replace(/(\d+)\s*$/, (m0, n) => String(+n + 1));
   openAnalysis(rec.id); location.hash = '#auswertung';
 }
+function lampOff() { if (S.dev) { cmd('LED 0'); S.led = false; renderControls(); } }
+/* A-88: mittlere Extinktion eines Küvettenlaufs (ganzer Messabschnitt, die Aufwärmzeit liegt davor) */
+function cuvetteLevel(d) {
+  const v = (d.uv || []).filter(x => x != null && isFinite(x)), n = v.length; if (!n) return null;
+  const mean = v.reduce((a, b) => a + b, 0) / n, sd = n > 1 ? Math.sqrt(v.reduce((a, b) => a + (b - mean) * (b - mean), 0) / (n - 1)) : 0;
+  return { mean, sd, n };
+}
 async function storeRun(rec, action) {
   rec.hash = await sha256(JSON.stringify(rec.data));
   const res = analyze(rec.data.t, rec.data.uv, ANALYSIS_DEFAULTS, rec.method.compounds);
   rec.analysis = { params: res.params, peaks: res.peaks, noise: res.noise, at: new Date().toISOString(), auto: true };
+  if (rec.method.cuvette) rec.analysis.level = cuvetteLevel(rec.data);
   S.runs.unshift(rec); await Store.put('runs', rec);
   await logAudit(action, rec.name + ' · ' + rec.method.name + (rec.hash ? ' · sha256 ' + rec.hash.slice(0, 12) : ''));
   renderRuns(); fillRunSelect();
@@ -247,7 +261,9 @@ function renderEditor() {
     '<div class="form three"><label class="wide"><span>' + t('m_name') + '</span><input data-f="name" type="text" value="' + esc(m.name) + '"></label>' +
     inp('column', 'm_column', 'text') + inp('solventA', 'm_a', 'text') + inp('solventB', 'm_b', 'text') +
     inp('flow', 'flow', 'number', '0.05') + inp('runtime', 'm_runtime', 'number', '0.5') + inp('rate', 'm_rate', 'number', '1') + inp('pmax', 'm_pmax', 'number', '0.5') +
-    '<label class="chk"><input data-f="autozero" type="checkbox"' + (m.autozero ? ' checked' : '') + '> <span>' + t('m_autozero') + '</span></label></div>' +
+    '<label class="chk"><input data-f="autozero" type="checkbox"' + (m.autozero ? ' checked' : '') + '> <span>' + t('m_autozero') + '</span></label>' +
+    '<label class="chk"><input data-f="cuvette" type="checkbox"' + (m.cuvette ? ' checked' : '') + '> <span>' + t('m_cuvette') + '</span></label>' +
+    (m.cuvette ? inp('warmup', 'm_warmup', 'number', '1') + '<p class="hint wide">' + t('m_cuvette_hint') + '</p>' : '') + '</div>' +
     '<h3>' + t('m_grad') + '</h3><div class="chartwrap small"><canvas id="cvGrad"></canvas></div>' + table('gradient', [{ k: 't', h: 'm_time' }, { k: 'b', h: 'pctb' }]) +
     '<h3>' + t('m_events') + '</h3>' + table('events', [{ k: 't', h: 'm_time' }, { k: 'pos', h: 'm_pos', sel: ['LOAD', 'INJECT'] }]) +
     '<h3>' + t('m_comp') + '</h3>' + table('compounds', [{ k: 'name', h: 'm_cname', text: true }, { k: 'rt', h: 'm_rt' }, { k: 'tol', h: 'm_tol' }]);
@@ -263,7 +279,7 @@ function drawGrad() {
 }
 function editorEvent(e) {
   const el = e.target, m = S.editM; if (!m) return;
-  if (el.dataset.f) { const f = el.dataset.f; m[f] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? +el.value : el.value; markDirty(true); drawGrad(); }
+  if (el.dataset.f) { const f = el.dataset.f; m[f] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? +el.value : el.value; markDirty(true); if (f === 'cuvette') { if (m.cuvette && m.warmup == null) m.warmup = 30; renderEditor(); } else drawGrad(); }
   else if (el.dataset.l) { const r = m[el.dataset.l][+el.dataset.i]; r[el.dataset.k] = el.type === 'number' ? +el.value : el.value; markDirty(true); drawGrad(); }
 }
 function editorClick(e) {
@@ -359,13 +375,15 @@ function renderAnalysis() {
   const r = S.aRun, res = S.aRes;
   if (!r || !res) { $('#peakTable').innerHTML = '<p class="hint">' + t('a_none') + '</p>'; $('#aMeta').innerHTML = ''; if (plotAna) { plotAna.spec = null; const c = $('#cvAna'); c.getContext('2d').clearRect(0, 0, c.width, c.height); } return; }
   const n = v => '<td class="n">' + v + '</td>';
-  $('#peakTable').innerHTML = !res.peaks.length ? '<p class="hint">' + t('a_nopeaks') + '</p>' :
+  $('#peakTable').innerHTML = r.method.cuvette ? '<p class="hint">' + t('a_cuv_nopeaks') + '</p>' : !res.peaks.length ? '<p class="hint">' + t('a_nopeaks') + '</p>' :
     '<table><tr><th class="n">#</th><th>' + t('p_name') + '</th><th class="n">' + t('p_conc') + '</th>' + ['p_rt', 'p_area', 'p_areap', 'p_height', 'p_w', 'p_n', 'p_tail', 'p_rs', 'p_sn'].map(k => '<th class="n">' + t(k) + '</th>').join('') + '<th></th></tr>' +
     res.peaks.map((p, i) => '<tr>' + n(i + 1) + '<td>' + (p.name ? esc(p.name) : '<span class="hint">' + t('unknown') + '</span>') + (p.manual ? '<span class="badge">' + t('a_man') + '</span>' : '') + '</td>' + n(concCell(r, p)) + n(fmt(p.rt, 3)) + n(fmt(p.area, 1)) + n(fmt(p.areaPct, 1)) + n(fmt(p.height, 2)) +
       n(fmt(p.w50, 1)) + n(fmt(p.plates, 0)) + n(fmt(p.tailing, 2)) + n(fmt(p.rs, 1)) + n(fmt(p.sn, 0)) + '<td><button type="button" class="btn small" data-rmpk="' + i + '" title="' + t('a_remove') + '" aria-label="' + t('a_remove') + '">✕</button></td></tr>').join('') + '</table>' +
     (res.peaks.some(p => { const c = concOf(r, p); return c && c.out; }) ? '<p class="hint">' + t('c_outside') + '</p>' : '');
   const row = (k, v, mono, wide) => '<div class="fact' + (wide ? ' wide' : '') + '"><dt>' + t(k) + '</dt><dd' + (mono ? ' class="mono"' : '') + '>' + v + '</dd></div>', bs = baselineStats(r.data.t, r.data.uv);
-  $('#aMeta').innerHTML = row('sample', esc(r.name) + ' (' + t('ty_' + r.type) + (r.conc != null ? ', ' + fmt(r.conc, 1) + ' mg/l' : '') + ')') + row('method', esc(r.method.name)) + row('a_started', esc(dateStr(r.startedAt))) +
+  const lv = r.analysis && r.analysis.level, cc = lv ? cuvConc(r) : null;
+  $('#aMeta').innerHTML = (lv ? row('a_level', fmt(lv.mean, 2) + ' mAU <span class="hint">(σ ' + fmt(lv.sd, 2) + ', ' + lv.n + ' ' + t('a_values') + ')</span>') +
+      row('p_conc', cc ? fmt(cc.v, 2) + ' mg/l' + (cc.out ? ' *' : '') : '<span class="hint">' + t('a_level_nocal') + '</span>') : '') + row('sample', esc(r.name) + ' (' + t('ty_' + r.type) + (r.conc != null ? ', ' + fmt(r.conc, 1) + ' mg/l' : '') + ')') + row('method', esc(r.method.name)) + row('a_started', esc(dateStr(r.startedAt))) +
     (r.site ? row('site', esc(r.site)) : '') + row('vol', fmt(r.vol, 0) + ' µl') + row('a_points', fmt(r.data.t.length, 0)) + (bs ? row('a_noise_trend', fmt(bs.noise, 4) + ' mAU') + row('a_mean', fmt(bs.mean, 3) + ' mAU') + row('a_drift', fmt(bs.drift10, 3) + ' mAU') + row('a_drift_h', fmt(bs.driftH, 3) + ' mAU/h') + row('a_span', fmt(bs.span, 3) + ' mAU') + astmRows(bs, row) : '') + row('a_noise_det', fmt(res.noise, 4) + ' mAU') + row('a_hash', (r.hash ? r.hash.slice(0, 16) + '… ' : '') + '<span style="font-family:var(--f-body);color:var(--' + (S.aHash === 'bad' ? 'crit' : S.aHash === 'ok' ? 'ok' : 'muted') + ')">' + t('hash_' + S.aHash) + '</span>', true) +
     (bs ? row('a_astm_hint', t('a_astm_note'), false, true) : '');
   $('#aManual').classList.toggle('on', S.aManualMode); $('#aHint').textContent = t(S.aManualMode ? 'a_manual_hint' : 'hint_zoom');
@@ -394,6 +412,7 @@ async function saveAnalysis() {
   const r = S.aRun, res = S.aRes; if (!r || !res) return;
   res.peaks.forEach(p => { const c = concOf(r, p); p.conc = c ? c.v : null; });
   r.analysis = { params: res.params, peaks: res.peaks, noise: res.noise, at: new Date().toISOString(), auto: false, edits: clone(S.aEdits) };
+  if (r.method.cuvette) r.analysis.level = cuvetteLevel(r.data);
   await Store.put('runs', r); await logAudit('analysis saved', r.name + ' · ' + res.peaks.length + ' peaks · S/N ' + res.params.sn + ' · manual ' + S.aEdits.manual.length + ' · removed ' + S.aEdits.removed.length);
   renderRuns(); toast(t('saved'));
 }
@@ -461,7 +480,7 @@ function seqSave() { Store.put('kv', { id: 'sequence', rows: S.seq.rows, confirm
 function renderSeq() {
   const q = S.seq, lock = q.running, dis = lock ? ' disabled' : '';
   $('#qConfirm').checked = q.confirm; $('#qStart').disabled = lock || !q.rows.length; $('#qStop').disabled = !lock;
-  ['#qAdd', '#qTemplate', '#qClear', '#qConfirm'].forEach(k => { $(k).disabled = lock; });
+  ['#qAdd', '#qTemplate', '#qCuvette', '#qClear', '#qConfirm'].forEach(k => { $(k).disabled = lock; });
   const mopts = id => S.methods.map(m => '<option value="' + esc(m.id) + '"' + (m.id === id ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('');
   const topts = ty => ['blank', 'standard', 'sample'].map(k => '<option value="' + k + '"' + (k === ty ? ' selected' : '') + '>' + t('ty_' + k) + '</option>').join('');
   const st = r => { const k = r.status || 'wait'; return '<span class="badge ' + (k === 'done' ? 'ok' : k === 'running' ? 'run' : k === 'aborted' ? 'crit' : '') + '">' + t('q_' + k) + '</span>'; };
@@ -486,16 +505,21 @@ async function seqNext() {
   const i = q.rows.findIndex(r => r.status !== 'done');
   if (i < 0) { seqEnd(true); return; }
   const row = q.rows[i];
-  if (q.confirm && !(await confirmDlg(t('q_next') + ' ' + row.name + ' (' + t('ty_' + row.type) + '). ' + t('q_next2'), t('q_go'), t('q_stop'), true))) { seqEnd(false); return; }
+  const rm = S.methods.find(m => m.id === row.methodId), cuv = !!(rm && rm.cuvette);
+  if (cuv && i > 0) lampOff();                                 /* A-88: Lampe aus, solange die Probe gewechselt wird */
+  if ((q.confirm || cuv) && !(await confirmDlg(cuv ? t('q_cuv_next').replace('{n}', row.name) + '. ' + t(i > 0 ? 'q_cuv_next2' : 'q_cuv_first')
+      : t('q_next') + ' ' + row.name + ' (' + t('ty_' + row.type) + '). ' + t('q_next2'), t(cuv ? (i > 0 ? 'q_cuv_go' : 'q_cuv_go1') : 'q_go'), t('q_stop'), true))) { seqEnd(false); return; }
   if (!S.dev || !q.running) { seqEnd(false); return; }
   q.idx = i; row.status = 'running'; row.runId = null; renderSeq();
   if (S.tab !== 'messen') location.hash = '#messen';
-  startRun({ name: row.name, type: row.type, conc: row.conc, vol: row.vol, site: '', methodId: row.methodId });
+  const first = q.rows.findIndex(r => r.methodId === row.methodId);
+  startRun({ name: row.name, type: row.type, conc: row.conc, vol: row.vol, site: '', methodId: row.methodId, noZero: cuv && i > first });   /* Autozero nur beim ersten Lauf der Reihe */
 }
 function seqEnd(ok) {
   const q = S.seq; if (!q.running) return;
   q.running = false; q.idx = -1; q.rows.forEach(r => { if (r.status === 'running') r.status = 'aborted'; });
   seqSave(); renderSeq(); renderControls();
+  if (S.seq.rows.some(r => { const m = S.methods.find(x => x.id === r.methodId); return m && m.cuvette; })) lampOff();
   logAudit(ok ? 'sequence finished' : 'sequence stopped', q.rows.filter(r => r.status === 'done').length + ' / ' + q.rows.length);
   if (ok) { toast(t('q_finished')); location.hash = '#sequenz'; }
 }
@@ -505,11 +529,28 @@ function concOf(run, pk) {
   const m = S.methods.find(q => q.id === run.methodId), c = m && m.calibration && pk.name && m.calibration.compounds[pk.name];
   return quantify(pk.area, c);
 }
+/* Küvette: Konzentration aus der mittleren Extinktion; Stoff = erster Stoff der Methode */
+function cuvConc(run) {
+  const m = S.methods.find(q => q.id === run.methodId), lv = run.analysis && run.analysis.level, name = m && (m.compounds || [])[0] && m.compounds[0].name;
+  return lv && name && m.calibration ? quantify(lv.mean, m.calibration.compounds[name]) : null;
+}
 function concCell(run, pk) { const c = concOf(run, pk); return c ? fmt(c.v, 2) + (c.out ? ' *' : '') : '–'; }
 const calMethod = () => S.methods.find(m => m.id === $('#cSel').value) || S.methods[0];
-const calRuns = m => S.runs.filter(r => r.type === 'standard' && r.methodId === m.id && r.conc > 0 && !r.aborted && r.analysis).sort((a, b) => a.conc - b.conc);
+const calConc = r => r.type === 'blank' ? 0 : r.conc;
+const calRuns = m => S.runs.filter(r => r.methodId === m.id && !r.aborted && r.analysis && (m.cuvette ? (r.type === 'blank' || (r.type === 'standard' && r.conc > 0)) && r.analysis.level : r.type === 'standard' && r.conc > 0))
+  .sort((a, b) => calConc(a) - calConc(b) || (a.startedAt || '').localeCompare(b.startedAt || ''));
 function computeCal(m) {
   const runs = calRuns(m).filter(r => !S.cal.excluded[r.id]), zero = $('#cZero').checked, compounds = {};
+  if (m.cuvette) {                                           /* A-88: mittlere Extinktion statt Peakfläche, Wasser als 0 mg/l */
+    const c = (m.compounds || [])[0], name = c ? c.name : 'Stoff', pts = runs.map(r => ({ conc: calConc(r), area: r.analysis.level.mean }));
+    const fit = linFit(pts, zero);
+    if (fit.slope > 0 && pts.length > 2) {                      /* Nachweis- und Bestimmungsgrenze aus der Reststreuung der Geraden (3 s bzw. 10 s) */
+      const sy = Math.sqrt(pts.reduce((a, q) => a + Math.pow(q.area - (fit.slope * q.conc + fit.intercept), 2), 0) / (pts.length - (zero ? 1 : 2)));
+      fit.sy = sy; fit.lod = 3 * sy / fit.slope; fit.loq = 10 * sy / fit.slope;
+    }
+    compounds[name] = Object.assign({ points: pts }, fit);
+    return { zero, runs: runs.map(r => r.id), compounds, cuvette: true };
+  }
   (m.compounds || []).forEach(c => {
     const pts = [];
     runs.forEach(r => { const pk = r.analysis.peaks.filter(p => p.name === c.name).sort((a, b) => b.area - a.area)[0]; if (pk) pts.push({ conc: r.conc, area: pk.area, sn: pk.sn }); });
@@ -521,18 +562,20 @@ function renderCal() {
   const m = calMethod(); if (!m) return;
   const all = calRuns(m), res = S.cal.res = computeCal(m), names = Object.keys(res.compounds);
   if (!names.includes(S.cal.sel)) S.cal.sel = names[0] || null;
+  const hint = document.querySelector('[data-i18n="c_hint"]'); if (hint) hint.textContent = t(m.cuvette ? 'c_hint_cuv' : 'c_hint');
   $('#cSaved').textContent = m.calibration ? t('c_savedat') + ' ' + dateStr(m.calibration.at) : t('c_notsaved');
   $('#cSave').disabled = !names.some(k => res.compounds[k].slope > 0);
   $('#cRuns').innerHTML = !all.length
     ? '<p class="hint">' + t('c_none') + '</p>' + (DEMO || (S.dev && S.dev.kind === 'sim') ? '<div class="row"><button type="button" class="btn" id="cExample">' + t('c_example') + '</button></div>' : '')
-    : '<table><tr><th>' + t('c_use') + '</th><th>' + t('r_name') + '</th><th class="n">' + t('conc') + '</th><th>' + t('r_date') + '</th><th class="n">' + t('r_peaks') + '</th></tr>' +
-      all.map(r => '<tr><td><input type="checkbox" data-run="' + r.id + '"' + (S.cal.excluded[r.id] ? '' : ' checked') + ' aria-label="' + esc(r.name) + '"></td><td>' + esc(r.name) + (r.simulated ? '<span class="badge">' + t('r_sim') + '</span>' : '') + '</td><td class="n">' + fmt(r.conc, 2) +
-        '</td><td>' + esc(dateStr(r.startedAt)) + '</td><td class="n">' + r.analysis.peaks.filter(p => p.name).length + '</td></tr>').join('') + '</table>';
+    : '<table><tr><th>' + t('c_use') + '</th><th>' + t('r_name') + '</th><th class="n">' + t('conc') + '</th><th>' + t('r_date') + '</th><th class="n">' + t(m.cuvette ? 'c_level_col' : 'r_peaks') + '</th></tr>' +
+      all.map(r => '<tr><td><input type="checkbox" data-run="' + r.id + '"' + (S.cal.excluded[r.id] ? '' : ' checked') + ' aria-label="' + esc(r.name) + '"></td><td>' + esc(r.name) + (r.simulated ? '<span class="badge">' + t('r_sim') + '</span>' : '') + '</td><td class="n">' + fmt(calConc(r), 2) +
+        '</td><td>' + esc(dateStr(r.startedAt)) + '</td><td class="n">' + (m.cuvette ? '<span title="σ ' + fmt(r.analysis.level.sd, 2) + ' mAU">' + fmt(r.analysis.level.mean, 2) + '</span>' : r.analysis.peaks.filter(p => p.name).length) + '</td></tr>').join('') + '</table>';
   const n = v => '<td class="n">' + v + '</td>';
   $('#cTable').innerHTML = !names.length ? '<p class="hint">' + t('m_comp') + ': –</p>' :
-    '<table><tr><th>' + t('p_name') + '</th>' + ['c_n', 'c_slope', 'c_icpt', 'c_r2', 'c_range', 'c_lod'].map(k => '<th class="n">' + t(k) + '</th>').join('') + '</tr>' +
-    names.map(k => { const c = res.compounds[k]; return '<tr class="click' + (k === S.cal.sel ? ' rowsel' : '') + '" data-c="' + esc(k) + '"><td>' + esc(k) + '</td>' + n(c.n) + n(fmt(c.slope, 2)) + n(fmt(c.intercept, 1)) + n(fmt(c.r2, 4)) +
-      n(c.min == null ? '–' : fmt(c.min, 1) + ' – ' + fmt(c.max, 1)) + n(fmt(c.lod, 2)) + '</tr>'; }).join('') + '</table>';
+    '<table><tr><th>' + t('p_name') + '</th>' + (res.cuvette ? ['c_n', 'c_slope_cuv', 'c_icpt_cuv', 'c_r2', 'c_range', 'c_lod_cuv', 'c_loq_cuv'] : ['c_n', 'c_slope', 'c_icpt', 'c_r2', 'c_range', 'c_lod']).map(k => '<th class="n">' + t(k) + '</th>').join('') + '</tr>' +
+    names.map(k => { const c = res.compounds[k]; return '<tr class="click' + (k === S.cal.sel ? ' rowsel' : '') + '" data-c="' + esc(k) + '"><td>' + esc(k) + '</td>' + n(c.n) + n(fmt(c.slope, res.cuvette ? 3 : 2)) + n(fmt(c.intercept, res.cuvette ? 2 : 1)) + n(fmt(c.r2, 4)) +
+      n(c.min == null ? '–' : fmt(c.min, 1) + ' – ' + fmt(c.max, 1)) + n(fmt(c.lod, 2)) + (res.cuvette ? n(fmt(c.loq, 2)) : '') + '</tr>'; }).join('') + '</table>' +
+    (res.cuvette ? '<p class="hint">' + t('c_cuv_note') + '</p>' : '');
   drawCal();
 }
 function drawCal() {
@@ -541,11 +584,11 @@ function drawCal() {
   const css = k => plotCal.css(k), x1 = c.max * 1.1 || 1, series = [];
   if (c.slope != null) series.push({ x: [0, x1], y: [c.intercept, c.intercept + c.slope * x1], color: css('--muted'), width: 1.3, dash: [5, 4] });
   series.push({ x: c.points.map(q => q.conc), y: c.points.map(q => q.area), color: css('--c-uv'), points: true, label: S.cal.sel, dec: 1 });
-  plotCal.set({ x0: 0, x1, xLabel: 'mg/l', xUnit: 'mg/l', xName: 'c', panes: [{ h: 1, left: { label: S.cal.sel + ' · ' + t('c_area'), min: 0 }, series }] });
+  plotCal.set({ x0: 0, x1, xLabel: 'mg/l', xUnit: 'mg/l', xName: 'c', panes: [{ h: 1, left: { label: S.cal.sel + ' · ' + t(res.cuvette ? 'c_level' : 'c_area'), min: res.cuvette ? undefined : 0 }, series }] });
 }
 async function saveCal() {
   const m = calMethod(), res = S.cal.res; if (!m || !res) return;
-  m.calibration = { at: new Date().toISOString(), zero: res.zero, runs: res.runs, compounds: res.compounds };
+  m.calibration = { at: new Date().toISOString(), zero: res.zero, runs: res.runs, compounds: res.compounds, cuvette: !!res.cuvette };
   await Store.put('methods', m);
   if (S.editM && S.editM.id === m.id && !S.editDirty) S.editM = clone(m);
   await logAudit('calibration saved', m.name + ' · ' + Object.keys(res.compounds).filter(k => res.compounds[k].slope > 0).map(k => k + ' R² ' + (res.compounds[k].r2 == null ? '–' : res.compounds[k].r2.toFixed(4))).join(', '));
@@ -659,6 +702,11 @@ function bind() {
   const newRow = (name, type, conc) => ({ name, type, conc: conc == null ? null : conc, vol: 20, methodId: curMethod().id, status: '', runId: null });
   $('#qAdd').onclick = () => { S.seq.rows.push(newRow((LANG === 'de' ? 'Probe ' : 'Sample ') + (S.seq.rows.filter(r => r.type === 'sample').length + 1), 'sample')); seqSave(); renderSeq(); };
   $('#qTemplate').onclick = () => { S.seq.rows.push(newRow(t('ty_blank'), 'blank'), newRow('Standard 1 mg/l', 'standard', 1), newRow('Standard 5 mg/l', 'standard', 5), newRow('Standard 20 mg/l', 'standard', 20), newRow((LANG === 'de' ? 'Probe 1' : 'Sample 1'), 'sample')); seqSave(); renderSeq(); };
+  $('#qCuvette').onclick = () => {                               /* A-88: Kalibrierreihe Küvette, Wasser am Anfang und am Ende */
+    const id = (S.methods.find(m => m.id === CUVETTE_METHOD.id) || S.methods.find(m => m.cuvette) || curMethod()).id, mk = (name, type, conc) => Object.assign(newRow(name, type, conc), { methodId: id });
+    S.seq.rows.push(mk(LANG === 'de' ? 'Wasser (Autozero)' : 'Water (autozero)', 'blank'), ...CUVETTE_SERIES.map(c => mk('Standard ' + fmt(c, c < 1 ? 1 : 0) + ' mg/l', 'standard', c)), mk(LANG === 'de' ? 'Wasser (Ende)' : 'Water (end)', 'blank'));
+    seqSave(); renderSeq();
+  };
   $('#qClear').onclick = () => { S.seq.rows = []; seqSave(); renderSeq(); };
   $('#qTable').addEventListener('change', e => {
     const el = e.target, row = S.seq.rows[+el.dataset.q]; if (!row || !el.dataset.k) return;
@@ -687,6 +735,10 @@ async function init() {
     if (!S.methods.some(m => m.id === 'm-detektor')) { const m = clone(DETECTOR_METHOD); if (DEMO) S.methods.push(m); else S.methods.unshift(m); await Store.put('methods', m); }
     if (!S.methods.some(m => m.id === 'm-detektor-60')) { const m = clone(DETECTOR_METHOD_60); const i = S.methods.findIndex(q => q.id === 'm-detektor'); if (DEMO || i < 0) S.methods.push(m); else S.methods.splice(i + 1, 0, m); await Store.put('methods', m); }
     await Store.put('kv', { id: 'migr-detektortest', at: new Date().toISOString() });
+  }
+  if (!(await Store.get('kv', 'migr-kuevette'))) {           /* einmalig (0.15): Methode für die Kalibriergerade in der Küvette */
+    if (!S.methods.some(m => m.id === CUVETTE_METHOD.id)) { const m = clone(CUVETTE_METHOD); const i = S.methods.findIndex(q => q.id === 'm-detektor-60'); if (DEMO || i < 0) S.methods.push(m); else S.methods.splice(i + 1, 0, m); await Store.put('methods', m); }
+    await Store.put('kv', { id: 'migr-kuevette', at: new Date().toISOString() });
   }
   S.runs = (await Store.all('runs')).sort((a, b) => (b.startedAt || '').localeCompare(a.startedAt || ''));
   S.auditLog = (await Store.all('audit')).sort((a, b) => b.ts.localeCompare(a.ts));

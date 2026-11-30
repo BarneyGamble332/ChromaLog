@@ -81,9 +81,13 @@ Ziele aus dem Konzept: Rauschen höchstens 1 mAU (0,001 AU), Drift höchstens 2 
 Für einen Dunkeltest denselben Lauf mit ausgeschalteter LED aufnehmen; dann bleibt die Extinktion leer, aussagekräftig sind die Diodenspannungen im Reiter „Messen“.
 
 ## 7 Verdünnungsreihe (Testplan Schritt 4)
-Für jede Konzentration: Küvette füllen, einsetzen, einen kurzen Lauf aufnehmen (die Detektortest-Methode duplizieren und die Laufzeit auf 1 Minute stellen), den **Mittelwert** notieren.
+Ab Version 0.15 führt ChromaLog durch die ganze Reihe:
+1. Reiter **Sequenz** → **Kalibrierreihe Küvette**. Es entstehen acht Zeilen: Wasser, 0,5 · 1 · 2 · 5 · 10 · 20 mg/l, Wasser. Konzentrationen bei Bedarf in der Tabelle ändern.
+2. **Start**. ChromaLog bittet, die Küvette mit Wasser einzusetzen. Nach „Wasser ist drin – starten“: Lampe an, 30 s Aufwärmen, Autozero, 30 s messen, Lampe aus.
+3. Vor jeder weiteren Probe fragt ChromaLog **„Probe gewechselt?“**. Die Lampe ist aus, Küvette tauschen, Deckel zu, „Probe gewechselt – messen“. Ein Autozero gibt es nur beim ersten Wasser, das Wasser am Ende zeigt die Drift über die Reihe.
+4. Reiter **Kalibrierung** → Methode „Kalibriergerade Küvette“: Gerade aus der mittleren Extinktion, Wasser zählt als 0 mg/l, mit R², Nachweisgrenze (NWG) und Bestimmungsgrenze (BG). Einzelne Läufe lassen sich abwählen. „Kalibrierung speichern“, dann rechnet die Auswertung eine unbekannte Probe derselben Methode in mg/l um.
 
-**Noch nicht eingebaut:** eine Kalibriergerade aus solchen Küvetten-Messungen (Mittelwert gegen Konzentration) mit Nachweisgrenze. Die vorhandene Kalibrierung im Reiter „Kalibrierung“ rechnet mit Peakflächen aus Chromatogrammen und passt für diesen statischen Test nicht.
+Aufwärm- und Messzeit stehen in der Methode (Reiter **Methoden**, „Aufwärmzeit der Lampe“ und „Laufzeit“).
 
 ## Wenn etwas nicht stimmt
 | Beobachtung | Mögliche Ursache |

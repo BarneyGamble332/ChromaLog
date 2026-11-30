@@ -409,3 +409,43 @@ test('A-85 / A-86 Sicherungspunkte: anlegen, wiederherstellen, automatisch vor U
   assert.ok(got.runs >= n, 'Läufe aus der Sicherung ergänzt'); assert.ok(got.snaps >= 3 && got.auto, 'Sicherungspunkte übernommen, vorher gesichert');
   fs.unlinkSync(file); await done(o2);
 });
+
+test('A-88 Kalibriergerade in der Küvette: Lampe aus beim Wechsel, Nachfrage, Autozero nur am Anfang, Gerade aus der mittleren Extinktion', async () => {
+  const o = await open('#sequenz'), p = o.page;
+  assert.ok(await p.evaluate("S.methods.some(m => m.id === 'm-kuevette' && m.cuvette)"), 'Methode angelegt');
+  await p.click('#qCuvette');
+  assert.deepEqual(await p.evaluate("S.seq.rows.map(r => r.type + ':' + (r.conc == null ? '' : r.conc))"), ['blank:', 'standard:0.5', 'standard:1', 'standard:2', 'standard:5', 'standard:10', 'standard:20', 'blank:']);
+  await p.uncheck('#qConfirm');                                /* die Nachfrage kommt bei Küvettenläufen trotzdem */
+  await p.evaluate("window._cmds = []; const s = S.dev.send.bind(S.dev); S.dev.send = c => { window._cmds.push(c); s(c); }");
+  await p.click('#qStart');
+  for (let i = 0; i < 8; i++) {
+    await p.waitForSelector('#dlg[open]', { timeout: 60000 });
+    const txt = await p.textContent('#dlg');
+    if (i === 0) assert.ok(txt.includes('Wasser') && txt.includes('Autozero'), 'erste Frage: Wasser einsetzen');
+    else { assert.ok(txt.includes('Probe gewechselt'), 'fragt nach Probenwechsel'); assert.equal(await p.evaluate('S.dev.led'), false, 'Lampe aus beim Wechsel'); }
+    await p.waitForTimeout(100); await p.click('#dlgYes'); await p.waitForTimeout(200);
+  }
+  await p.waitForFunction('!S.seq.running', null, { timeout: 60000 });
+  const r = await p.evaluate("({ st: S.seq.rows.map(r => r.status), zeros: _cmds.filter(c => c === 'ZERO').length, leds: _cmds.filter(c => /^LED/.test(c)), led: S.dev.led, lv: S.runs.filter(q => q.method.cuvette).map(q => [q.type, q.conc, q.analysis.level.mean, q.data.t.length]) })");
+  assert.ok(r.st.every(x => x === 'done'), 'alle acht Läufe fertig');
+  assert.equal(r.zeros, 1, 'Autozero nur einmal');
+  assert.equal(r.led, false, 'Lampe am Ende aus');
+  assert.ok(r.leds.includes('LED 1') && r.leds.includes('LED 0'));
+  r.lv.forEach(x => assert.ok(x[3] >= 50 && x[3] <= 70, '30 s bei 2 Hz: ' + x[3]));
+  const std = r.lv.filter(x => x[0] === 'standard').sort((a, b) => a[1] - b[1]);
+  assert.ok(std[5][2] > 50 && std[5][2] < 75, '20 mg/l ≈ 62 mAU: ' + std[5][2]);
+  await p.evaluate("location.hash = '#kalibrierung'"); await p.waitForTimeout(200);
+  await p.selectOption('#cSel', 'm-kuevette'); await p.waitForTimeout(300);
+  const c = await p.evaluate("S.cal.res.compounds['Koffein']");
+  assert.equal(c.n, 8, 'sechs Standards und zweimal Wasser als 0 mg/l');
+  assert.ok(Math.abs(c.slope - 3.1) < 0.3 && c.r2 > 0.99, 'Steigung ' + c.slope + ', R² ' + c.r2);
+  assert.ok(c.lod > 0 && c.loq > c.lod, 'Nachweis- und Bestimmungsgrenze');
+  assert.ok((await p.textContent('#cTable')).includes('Bestimmungsgrenze'));
+  await p.click('#cSave'); await p.waitForTimeout(200);
+  await p.evaluate("location.hash = '#auswertung'"); await p.waitForTimeout(200);
+  await p.selectOption('#aSel', await p.evaluate("S.runs.find(q => q.method.cuvette && q.conc === 5).id")); await p.waitForTimeout(300);
+  const meta = await p.textContent('#aMeta');
+  assert.ok(meta.includes('Mittlere Extinktion'), 'Laufdaten zeigen die mittlere Extinktion');
+  const v = await p.evaluate('cuvConc(S.aRun).v'); assert.ok(Math.abs(v - 5) < 0.6, 'Rückrechnung 5 mg/l: ' + v);
+  await done(o);
+});
