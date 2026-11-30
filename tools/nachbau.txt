@@ -1,5 +1,5 @@
-# Ältere Stände, die als bleibendes Release „Version x.y“ nachgebaut werden (Ablauf .github/workflows/nachbau.yml).
-# Eine Zeile je Commit (volle 40-stellige Kennung) oder Tag; dahinter darf ein Kommentar stehen. Gibt es das Release schon, passiert nichts.
+# Ältere Stände, die nachgebaut und im Release „aeltere-versionen“ abgelegt werden (Ablauf .github/workflows/nachbau.yml).
+# Eine Zeile je Commit (volle 40-stellige Kennung) oder Tag; dahinter darf ein Kommentar stehen. Liegt die Version dort schon, passiert nichts.
 93d90c9bb10aca4cf907cf24c4e300c7756afcb4  Version 0.11
 506fd52f9feb5a9c4f231d67e4171a93a97f61f2  Version 0.12
 0dc277b694eeee66d1d1ddf86b35bae5aa57cbce  Version 0.13

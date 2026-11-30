@@ -1,6 +1,7 @@
 name: Nachbau
-# Baut ältere Stände von ChromaLog nach und legt sie als bleibendes Release „Version x.y“ ab (A-87),
-# wenn es für deren Versionsnummer noch keines gibt. Welche Stände: tools/nachbau.txt (eine Zeile je Commit oder Tag).
+# Baut ältere Stände von ChromaLog nach und legt die Pakete im Sammel-Release „aeltere-versionen“ ab (A-87).
+# (Ein eigenes Release je alter Version geht nicht: der Ablauf darf keinen Tag auf einen Stand mit anderen
+# Ablaufdateien setzen, GitHub antwortet dann 403.) Ab 0.14 legt „Pakete“ für jede Version ein eigenes Release an. Welche Stände: tools/nachbau.txt (eine Zeile je Commit oder Tag).
 # Läuft, sobald sich tools/nachbau.txt auf main ändert.
 on:
   push:
@@ -15,6 +16,14 @@ jobs:
       refs: ${{ steps.l.outputs.refs }}
     steps:
       - uses: actions/checkout@v4
+      - name: Sammel-Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view aeltere-versionen >/dev/null 2>&1 || gh release create aeltere-versionen --target "$GITHUB_SHA" --latest=false \
+            --title "Ältere Versionen (0.11 bis 0.13.1)" \
+            --notes "Nachträglich gebaute Pakete älterer ChromaLog-Versionen; die Versionsnummer steht im Dateinamen. Der Tag dieses Releases zeigt nicht auf den Quellstand der Pakete, die Quellstände stehen in tools/nachbau.txt. Vor dem Wechsel auf eine ältere Version eine Vollsicherung speichern (ab 0.14 unter System); Anleitung: docs/INSTALLATION.md, Abschnitt „Auf eine frühere Version zurück“."
       - id: l
         run: echo "refs=$(grep -v '^#' tools/nachbau.txt | awk 'NF{print $1}' | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
   bau:
@@ -33,10 +42,10 @@ jobs:
         with:
           ref: ${{ matrix.ref }}
       - id: v
-        name: Versionsnummer, gibt es das Release schon?
+        name: Versionsnummer, liegt die Version schon im Sammel-Release?
         run: |
           V=$(node -p "require('./mobile/package.json').version"); echo "v=$V" >> "$GITHUB_OUTPUT"
-          if gh release view "v$V" >/dev/null 2>&1; then echo "skip=1" >> "$GITHUB_OUTPUT"; echo "v$V gibt es schon"; fi
+          if gh release view aeltere-versionen --json assets -q '.assets[].name' | grep -q "ChromaLog-$V\.apk"; then echo "skip=1" >> "$GITHUB_OUTPUT"; echo "$V liegt schon vor"; fi
       - uses: actions/setup-node@v4
         if: steps.v.outputs.skip != '1'
         with:
@@ -65,9 +74,6 @@ jobs:
           npm ci
           npm run dist
           cp dist/*.AppImage dist/*.deb ../out/
-      - name: Release anlegen
+      - name: Ins Sammel-Release hochladen
         if: steps.v.outputs.skip != '1'
-        run: |
-          V=${{ steps.v.outputs.v }}; SHA=$(git rev-parse HEAD)
-          gh release create "v$V" out/* --target "$SHA" --title "Version $V" --latest=false \
-            --notes "ChromaLog Version $V, nachträglich gebaut aus $SHA. Dieses Release bleibt unverändert, damit sich jederzeit auf diese Version zurückwechseln lässt. Vor dem Wechsel auf eine ältere Version eine Vollsicherung speichern (ab 0.14 unter System); Anleitung: docs/INSTALLATION.md, Abschnitt „Auf eine frühere Version zurück“."
+        run: gh release upload aeltere-versionen out/* --clobber

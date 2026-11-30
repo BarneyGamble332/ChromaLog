@@ -9,7 +9,7 @@ Es gibt drei Wege, ChromaLog zu benutzen. Alle zeigen dieselbe Software.
 | Android-App | APK | ja, mit USB-OTG-Adapter | ja |
 
 Die fertigen Pakete liegen im Repo unter **Releases → „Aktueller Stand“**: https://github.com/BarneyGamble332/ChromaLog/releases/tag/aktuell
-Sie werden bei jeder Änderung neu gebaut. Zusätzlich bekommt jede Versionsnummer ein eigenes, bleibendes Release „Version x.y“ (alle unter https://github.com/BarneyGamble332/ChromaLog/releases). So lässt sich jederzeit auf eine frühere Version zurückwechseln, siehe unten.
+Sie werden bei jeder Änderung neu gebaut. Zusätzlich bekommt ab 0.14 jede Versionsnummer ein eigenes, bleibendes Release „Version x.y“; die Versionen 0.11 bis 0.13.1 liegen gesammelt im Release „Ältere Versionen“ (alle unter https://github.com/BarneyGamble332/ChromaLog/releases). So lässt sich jederzeit auf eine frühere Version zurückwechseln, siehe unten.
 
 **Stand der Prüfung:** Die Linux-Version wird beim Bau automatisch gestartet und geprüft (Simulator läuft, serieller Anschluss und Bluetooth sind verfügbar). Am echten Gerät: Das Linux-Programm verbindet sich über USB mit dem Arduino Uno und misst mit dem Detektor aus Stufe 1; die Android-App läuft auf dem Handy, mit Arduino ist sie noch nicht verbunden worden. Im Browser ist mit dem Arduino nichts getestet.
 
@@ -57,7 +57,7 @@ Unter **System → Sicherungspunkte** hält ein Sicherungspunkt alle Einstellung
 - Die letzten zehn automatischen Sicherungspunkte bleiben, von Hand angelegte bleiben, bis man sie löscht.
 
 **2. Das Programm selbst**
-Jede Version liegt als eigenes Release „Version x.y“ unter https://github.com/BarneyGamble332/ChromaLog/releases.
+Ab 0.14 liegt jede Version als eigenes Release „Version x.y“ unter https://github.com/BarneyGamble332/ChromaLog/releases, die Versionen 0.11 bis 0.13.1 gesammelt im Release „Ältere Versionen (0.11 bis 0.13.1)“ (Versionsnummer im Dateinamen).
 - **Linux, AppImage:** die ältere AppImage herunterladen und starten. Sie benutzt dieselben Daten unter `~/.config/ChromaLog`. Danach wieder die neue starten, wenn gewünscht; beim Wiederaufstieg greift der automatische Sicherungspunkt.
 - **Linux, deb:** `sudo apt install ./ChromaLog-…-amd64.deb` mit dem älteren Paket; apt fragt nach dem Herabstufen.
 - **Android:** Android lässt eine ältere App meist nicht über eine neuere installieren („App nicht installiert“). Dann: in der App unter System **„Vollsicherung speichern“**, App deinstallieren, ältere APK installieren, unter System **„Sicherung einlesen“**. Das Einlesen gibt es erst ab Version 0.14; bei einer noch älteren Version gehen beim Deinstallieren die Einstellungen verloren, Läufe lassen sich dann nur einzeln als JSON mitnehmen.
